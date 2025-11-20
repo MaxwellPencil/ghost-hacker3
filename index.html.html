@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>GhostHacker: Zero Day</title>
+    
+    <!-- 引入科幻英文字体 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+
+    <style>
+        /* --- 0. 全局定义 --- */
+        :root {
+            --bg: #000000;
+            --primary: #0f0;
+            --primary-dim: rgba(0, 255, 0, 0.2);
+            --secondary: #003b00;
+            --alert: #ff2a6d;
+            --gold: #fcee0a;
+            --text-shadow: 0 0 5px var(--primary);
+            --box-shadow: 0 0 10px var(--primary-dim);
+        }
+
+        * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            margin: 0; background-color: var(--bg); color: var(--primary);
+            /* 字体栈：英文字体 -> 中文等宽字体 -> 系统默认 */
+            font-family: 'Share Tech Mono', 'Courier New', 'Microsoft YaHei', monospace;
+            height: 100vh; overflow: hidden;
+            display: flex; flex-direction: column;
+            font-size: 16px;
+            position: relative;
+            text-shadow: 0 0 2px var(--secondary);
+        }
+
+        /* --- 1. 特效层 --- */
+        #matrix-bg {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 0; opacity: 0.25; pointer-events: none;
+        }
+        .crt-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9999;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 2px, 3px 100%;
+            box-shadow: inset 0 0 100px rgba(0,0,0,0.9);
+        }
+        .scanline {
+            width: 100%; height: 5px; background: rgba(0, 255, 0, 0.1); opacity: 0.4;
+            position: fixed; z-index: 9998; pointer-events: none;
+            animation: scanline 6s linear infinite;
+        }
+        @keyframes scanline { 0% { top: -10%; } 100% { top: 110%; } }
+
+        /* --- 2. UI 组件 --- */
+        .btn {
+            background: rgba(0, 20, 0, 0.8); color: var(--primary);
+            border: 1px solid var(--primary);
+            border-left: 4px solid var(--primary);
+            padding: 15px; width: 100%; text-align: center;
+            font-family: inherit; font-size: 16px; letter-spacing: 1px;
+            cursor: pointer; transition: all 0.2s;
+            text-shadow: var(--text-shadow);
+            box-shadow: var(--box-shadow);
+            position: relative; overflow: hidden;
+        }
+        .btn::after {
+            content: ""; position: absolute; top: 0; left: -100%; width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(0,255,0,0.2), transparent);
+            transition: 0.5s;
+        }
+        .btn:hover::after { left: 100%; }
+        .btn:active { transform: scale(0.98); background: var(--primary); color: #000; text-shadow: none; }
+
+        /* 卡片 */
+        .hub-card {
+            background: rgba(10, 20, 10, 0.85);
+            border: 1px solid #333;
+            border-top: 2px solid var(--primary);
+            padding: 15px; text-align: center;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 120px; cursor: pointer; transition: 0.3s;
+            backdrop-filter: blur(5px);
+        }
+        .hub-card:active { border-color: var(--primary); box-shadow: 0 0 15px var(--primary-dim); transform: translateY(2px); }
+        .hub-icon { font-size: 36px; margin-bottom: 8px; filter: drop-shadow(0 0 5px var(--primary)); }
+        .card-title { font-size: 16px; font-weight: bold; }
+        .card-sub { font-size: 10px; color: #888; text-transform: uppercase; margin-top: 4px; letter-spacing: 1px;}
+
+        /* 故障字 */
+        .glitch-text {
+            position: relative; font-size: 40px; font-weight: bold; letter-spacing: 3px;
+            text-shadow: 2px 2px var(--alert), -2px -2px var(--primary);
+            animation: glitch 2s infinite;
+        }
+        @keyframes glitch {
+            0% { transform: translate(0); } 2% { transform: translate(-2px, 2px); } 4% { transform: translate(-2px, -2px); }
+            6% { transform: translate(2px, 2px); } 8% { transform: translate(2px, -2px); } 10% { transform: translate(0); } 100% { transform: translate(0); }
+        }
+
+        /* 弹窗 */
+        .modal-box {
+            background: #000; border: 1px solid var(--primary); width: 90%; max-width: 400px; padding: 3px;
+            box-shadow: 0 0 30px rgba(0, 255, 0, 0.2);
+            transform: scale(0.9); animation: popIn 0.2s forwards;
+            position: relative;
+        }
+        .modal-content { border: 1px solid var(--primary-dim); padding: 20px; background: rgba(0,20,0,0.95); text-align: center;}
+        
+        /* 进度条 */
+        .progress-bar { width: 100%; height: 15px; border: 2px solid #333; padding: 2px; margin-top: 20px; }
+        .progress-fill { height: 100%; background: repeating-linear-gradient(45deg, var(--primary), var(--primary) 10px, #003300 10px, #003300 20px); width: 0%; transition: width 0.1s; box-shadow: 0 0 10px var(--primary); }
+
+        /* 布局 */
+        #app-container { flex: 1; position: relative; z-index: 1; }
+        header { background: rgba(0,0,0,0.8); border-bottom: 1px solid var(--primary-dim); padding: 0 15px; display: flex; justify-content: space-between; align-items: center; height: 55px; flex-shrink: 0; z-index: 10; backdrop-filter: blur(5px); }
+        .btc-box { color: var(--gold); font-size: 16px; font-weight: bold; text-shadow: 0 0 5px var(--gold); }
+        
+        .screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: transparent; display: none; flex-direction: column; overflow-y: auto; padding: 15px; padding-bottom: 60px; }
+        .screen.active { display: flex; }
+
+        /* 列表项 */
+        .level-node { margin-bottom: 15px; border: 1px solid #333; background: rgba(0,0,0,0.6); padding: 12px; border-left: 3px solid #333; transition: 0.2s; }
+        .level-node.unlocked { border-left-color: var(--primary); background: linear-gradient(90deg, rgba(0,255,0,0.05), transparent); }
+        .level-node.locked { opacity: 0.5; filter: grayscale(1); pointer-events: none; }
+        
+        .shop-item { display: flex; border: 1px solid #333; margin-bottom: 10px; background: rgba(0,0,0,0.6); padding: 12px; align-items: center; }
+        .shop-tab { flex: 1; padding: 10px; font-size: 14px; border: 1px solid #333; text-align: center; color: #666; cursor: pointer; background: #000; }
+        .shop-tab.active { background: var(--primary); color: #000; font-weight: bold; }
+
+        /* 浮层与工具 */
+        #boot-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 10000; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .power-btn { font-family: inherit; border: 2px solid var(--primary); color: var(--primary); background: transparent; padding: 20px 40px; font-size: 20px; cursor: pointer; text-shadow: 0 0 10px var(--primary); box-shadow: 0 0 20px var(--primary-dim); animation: pulse 2s infinite; }
+        
+        #process-overlay { position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.95); z-index:3000; display:none; flex-direction:column; justify-content:center; align-items:center; }
+        #modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 2000; display: none; justify-content: center; align-items: center; backdrop-filter: blur(4px); }
+        #toast-container { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 3000; width: 90%; max-width: 400px; pointer-events: none; }
+        .toast { background: rgba(0, 20, 0, 0.95); border: 1px solid var(--primary); color: var(--primary); padding: 10px 20px; margin-bottom: 10px; font-size: 14px; text-align: center; box-shadow: 0 0 10px var(--primary); animation: slideDown 0.3s ease-out, fadeOut 0.5s ease-in 2.5s forwards; border-left: 4px solid var(--primary); }
+        .toast.error { border-color: var(--alert); color: var(--alert); box-shadow: 0 0 10px var(--alert); }
+
+        .code-editor { background: rgba(0,0,0,0.8); border: 1px solid #444; padding: 15px; margin-bottom: 10px; font-family: 'Consolas', monospace; font-size: 15px; color: #fff; white-space: pre-wrap; flex: 1; border-left: 3px solid var(--gold); line-height: 1.5; }
+        .filled { color: var(--primary); font-weight: bold; text-shadow: 0 0 5px var(--primary); border-bottom: 1px solid var(--primary); }
+        .blank { color: var(--alert); border-bottom: 1px dashed var(--alert); }
+
+        .keyboard-area { background: #050505; border-top: 2px solid var(--primary-dim); padding: 10px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; position: sticky; bottom: 0; box-shadow: 0 -5px 20px rgba(0,0,0,0.8); }
+        .key-btn { background: #111; color: var(--primary); border: 1px solid #333; padding: 15px; border-radius: 2px; font-size: 14px; cursor: pointer; font-family: inherit; transition: 0.1s; font-weight: bold; }
+        .key-btn:active { background: var(--primary); color: black; }
+        .buy-btn { background: #000; border: 1px solid #f7931a; color: #f7931a; padding: 6px 12px; font-size: 12px; min-width: 70px; margin-left: auto; cursor: pointer; font-family: inherit; }
+
+        /* 动画 */
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+        @keyframes popIn { to { transform: scale(1); } } @keyframes slideDown { from { transform: translateY(-20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } } @keyframes fadeOut { to { opacity: 0; visibility: hidden; } } 
+        .hub-grid { gap: 15px; }
+    </style>
+</head>
+<body>
+
+    <!-- 背景层：代码雨 -->
+    <canvas id="matrix-bg"></canvas>
+    <div class="crt-overlay"></div>
+    <div class="scanline"></div>
+
+    <!-- 启动页 -->
+    <div id="boot-overlay">
+        <div class="glitch-text" style="margin-bottom: 40px; font-size:60px">💀</div>
+        <button class="power-btn" onclick="game.boot()">启动系统_INITIALIZE</button>
+        <div style="color:var(--primary); margin-top:30px; font-size:12px; opacity:0.7">GHOST_OS v7.1 KERNEL READY</div>
+    </div>
+
+    <!-- 进度条 -->
+    <div id="process-overlay">
+        <div class="process-text" id="process-text" style="font-size:20px; letter-spacing:2px">代码编译中...</div>
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+    </div>
+
+    <!-- 弹窗 -->
+    <div id="modal-overlay">
+        <div id="modal-box" class="modal-box">
+            <div class="modal-content">
+                <h2 id="modal-title">TITLE</h2>
+                <p id="modal-msg" class="modal-msg" style="color:#ccc"></p>
+                <div id="modal-reward-area" style="color:var(--gold); font-size:24px; margin-bottom:20px; display:none; text-shadow:0 0 10px var(--gold)"></div>
+                <button id="modal-btn" class="btn" style="margin:0">确认_CONFIRM</button>
+            </div>
+        </div>
+    </div>
+    
+    <div id="toast-container"></div>
+    
+    <!-- 结局 -->
+    <div id="ending-ui" style="position:fixed; top:0; left:0; width:100%; height:100%; background:#000; z-index:9000; display:none; justify-content:center; align-items:center; flex-direction:column;">
+        <div style="font-size:30px; color:var(--alert); text-align:center; animation:pulse 0.1s infinite; text-shadow: 0 0 20px var(--alert)">⚠️ 致命错误 ⚠️</div>
+        <div style="margin:30px 0; color:white; font-size:20px">离心机转速: <span id="rpm-counter" style="color:red; font-size:40px">9999</span> RPM</div>
+        <div style="color:#888; font-size:12px">目标已物理摧毁</div>
+        <button class="btn" style="width:240px; margin-top:30px; border-color:var(--alert); color:var(--alert)" onclick="game.resetSave()">[ 强制重启系统 ]</button>
+    </div>
+
+    <header>
+        <div class="rank-box" id="level-display" style="letter-spacing:1px">等级: 01</div>
+        <div class="btc-box" id="btc-display">₿ 0.000</div>
+    </header>
+
+    <div id="app-container">
+        <!-- HUB -->
+        <div id="screen-hub" class="screen active">
+            <div style="text-align:center; margin:40px 0;">
+                <h3 class="glitch-text" style="margin:0; font-size:40px">GHOST_OS</h3>
+                <div style="font-size:12px; color:var(--secondary); margin-top:5px">SECURE TERMINAL CONNECTION</div>
+            </div>
+            <div class="hub-grid">
+                <div class="hub-card" onclick="game.navigate('levels')">
+                    <span class="hub-icon">🌍</span>
+                    <div class="card-title">入侵任务</div>
+                    <div class="card-sub">MISSIONS</div>
+                </div>
+                <div class="hub-card" onclick="game.navigate('shop')">
+                    <span class="hub-icon">🛒</span>
+                    <div class="card-title">黑市交易</div>
+                    <div class="card-sub">MARKET</div>
+                </div>
+                <div class="hub-card" onclick="game.navigate('warehouse')">
+                    <span class="hub-icon">🏰</span>
+                    <div class="card-title">资产管理</div>
+                    <div class="card-sub">ASSETS</div>
+                </div>
+                <div class="hub-card" style="border-color:var(--gold); color:var(--gold)" onclick="game.mine()">
+                    <span class="hub-icon">⛏️</span>
+                    <div class="card-title" id="mine-status">挖矿程序</div>
+                    <div class="card-sub">MINER_V1.0</div>
+                </div>
+            </div>
+        </div>
+        <!-- LEVELS -->
+        <div id="screen-levels" class="screen"><button class="btn nav-back" onclick="game.navigate('hub')">⬅ 返回主菜单</button><h2 style="text-align:center">全球目标节点</h2><div id="levels-container"></div></div>
+        <!-- GAME -->
+        <div id="screen-gameplay" class="screen"><button class="btn nav-back" onclick="game.quitLevel()">⬅ 放弃任务</button><div style="flex:1; display:flex; flex-direction:column;"><div class="story-box"><span id="story-title" style="color:var(--gold);font-weight:bold;display:block;margin-bottom:5px; font-size:16px; border-bottom:1px solid #333; padding-bottom:5px"></span><span id="story-text" style="font-family: 'Microsoft YaHei', sans-serif;"></span></div><div id="code-display" class="code-editor"></div><div style="color:var(--primary);font-size:12px;text-align:right;opacity:0.7" id="task-hint"></div></div><div id="keyboard-display" class="keyboard-area"></div></div>
+        <!-- SHOP -->
+        <div id="screen-shop" class="screen"><button class="btn nav-back" onclick="game.navigate('hub')">⬅ 返回主菜单</button><div style="display:flex; gap:5px; margin-bottom:10px"><div id="tab-miner" class="shop-tab active" onclick="game.renderShop('miner')">硬件_HW</div><div id="tab-asset" class="shop-tab" onclick="game.renderShop('asset')">资产_AST</div><div id="tab-tool" class="shop-tab" onclick="game.renderShop('tool')">工具_TLS</div></div><div id="shop-list"></div></div>
+        <!-- INV -->
+        <div id="screen-warehouse" class="screen"><button class="btn nav-back" onclick="game.navigate('hub')">⬅ 返回主菜单</button><h2>库存清单</h2><div id="inv-list" class="inv-grid"></div></div>
+    </div>
+
+<script>
+    // --- 0. 矩阵代码雨背景 ---
+    const canvas = document.getElementById('matrix-bg');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const chars = '01ZHACKER';
+    const fontSize = 14;
+    const columns = canvas.width / fontSize;
+    const drops = Array(Math.floor(columns)).fill(1);
+    function drawMatrix() {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#0f0';
+        ctx.font = fontSize + 'px monospace';
+        for (let i = 0; i < drops.length; i++) {
+            const text = chars.charAt(Math.floor(Math.random() * chars.length));
+            ctx.fillText(text, i * fontSize, drops[i] * fontSize);
+            if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+            drops[i]++;
+        }
+        requestAnimationFrame(drawMatrix);
+    }
+    drawMatrix();
+
+    // --- 1. 音频系统 ---
+    const AudioSys = {
+        ctx: null,
+        init: function() {
+            window.AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+        },
+        playTone: function(freq, type, duration, vol=0.1) {
+            if(!this.ctx) return;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type; osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+            gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+            osc.connect(gain); gain.connect(this.ctx.destination);
+            osc.start(); osc.stop(this.ctx.currentTime + duration);
+        },
+        sfx: {
+            click: () => AudioSys.playTone(1200, 'sine', 0.05, 0.05),
+            type: () => AudioSys.playTone(800, 'triangle', 0.03, 0.02),
+            success: () => { 
+                setTimeout(()=>AudioSys.playTone(600, 'square', 0.1), 0);
+                setTimeout(()=>AudioSys.playTone(800, 'square', 0.1), 100);
+                setTimeout(()=>AudioSys.playTone(1200, 'square', 0.2), 200); 
+            },
+            error: () => {
+                AudioSys.playTone(150, 'sawtooth', 0.3, 0.2);
+                setTimeout(()=>AudioSys.playTone(100, 'sawtooth', 0.3, 0.2), 150);
+            },
+            mine: () => AudioSys.playTone(2000, 'sine', 0.1, 0.05),
+            boot: () => {
+                AudioSys.playTone(100, 'square', 0.5);
+                setTimeout(()=>AudioSys.playTone(300, 'square', 0.5), 200);
+                setTimeout(()=>AudioSys.playTone(600, 'square', 1.0), 400);
+            }
+        }
+    };
+
+    // --- 2. UI 逻辑 ---
+    const UI = {
+        toast: (msg, type='success') => {
+            const el = document.createElement('div'); el.className = `toast ${type}`; el.innerText = msg;
+            document.getElementById('toast-container').appendChild(el); 
+            setTimeout(() => el.remove(), 2800);
+            type === 'error' ? AudioSys.sfx.error() : AudioSys.sfx.click();
+        },
+        modal: (title, msg, type, onConfirm, rewardText) => {
+            const o = document.getElementById('modal-overlay'), b = document.getElementById('modal-box');
+            document.getElementById('modal-title').innerText = title; document.getElementById('modal-msg').innerText = msg;
+            const r = document.getElementById('modal-reward-area');
+            b.querySelector('.modal-content').parentElement.className = type === 'error' ? 'modal-box error' : 'modal-box';
+            if(rewardText) { r.style.display = 'block'; r.innerText = rewardText; } else { r.style.display = 'none'; }
+            document.getElementById('modal-btn').onclick = () => { 
+                o.style.display = 'none'; AudioSys.sfx.click(); if(onConfirm) onConfirm(); 
+            };
+            o.style.display = 'flex';
+            type === 'error' ? AudioSys.sfx.error() : AudioSys.sfx.success();
+        },
+        simulateProcess: (text, duration, callback) => {
+            const o = document.getElementById('process-overlay');
+            const fill = document.getElementById('progress-fill');
+            document.getElementById('process-text').innerText = text;
+            o.style.display = 'flex'; fill.style.width = '0%';
+            AudioSys.playTone(100, 'square', duration/1000, 0.05); 
+            setTimeout(() => fill.style.width = '100%', 50);
+            setTimeout(() => { o.style.display = 'none'; callback(); }, duration);
+        },
+        typewriter: (text, elementId, speed=30) => {
+            let i=0; const el = document.getElementById(elementId); el.innerText = "";
+            if(window.typerInterval) clearInterval(window.typerInterval);
+            window.typerInterval = setInterval(()=>{
+                el.innerText += text.charAt(i); i++;
+                if(i%3===0) AudioSys.sfx.type();
+                if(i>text.length-1) clearInterval(window.typerInterval);
+            }, speed);
+        }
+    };
+
+    // --- 3. 游戏数据 (中文) ---
+    const LEVELS = [
+        { id: 1, title: "宣告 (Hello World)", story: "获得 Ghost 组织测试资格。劫持纽约时代广场大屏，覆盖原有广告，向世界问好。", code: "print('____')", answer: "I am Zero", keys: ["I am Zero", "Hello", "Error"], reward: 0.005 },
+        { id: 2, title: "窃取 (Variables)", story: "入侵一家小型信用社。将目标账户余额(balance)全部赋值给你的加密钱包(my_wallet)。", code: "balance = 5000\nmy_wallet = ____", answer: "balance", keys: ["balance", "5000", "0"], reward: 0.008 },
+        { id: 3, title: "伪装 (Strings)", story: "管理员 'Admin' 喜欢星战。拼接一个个性化的问候语字符串，诱导他点击钓鱼链接。", code: "name = 'Admin'\nmsg = 'Hello ' + ____", answer: "name", keys: ["name", "'Admin'", "msg"], reward: 0.010 },
+        { id: 4, title: "门禁 (Booleans)", story: "潜入 Ghost 线下据点。电子门禁判断：如果 uid 等于 0，则 is_admin 为真，门才会打开。", code: "uid = 0\nis_admin = (uid ____ 0)", answer: "==", keys: ["==", "=", ">"], reward: 0.012 },
+        { id: 5, title: "抉择 (If/Else)", story: "FBI 正在追踪你的 IP。如果追踪进度(trace)超过 90%，必须立即切断电源，否则保持连接。", code: "trace = 95\n____ trace > 90:\n  cut_power()", answer: "if", keys: ["if", "else", "for"], reward: 0.015 },
+        { id: 6, title: "扫描 (Lists)", story: "Ghost 正式向邪恶企业 E-Corp 宣战。从他们的服务器 IP 列表中，提取并锁定第一个 IP。", code: "ips = ['10.0.0.1', '192.168.0.5']\ntarget = ips[____]", answer: "0", keys: ["0", "1", "len"], reward: 0.020 },
+        { id: 7, title: "轰炸 (Loops)", story: "目标已锁定。使用 For 循环遍历 IP 列表，对每一台服务器发动 DDoS 洪水攻击。", code: "for ip ____ ips:\n  ddos_attack(ip)", answer: "in", keys: ["in", "range", "at"], reward: 0.025 },
+        { id: 8, title: "渗透 (Dicts)", story: "已进入内网。在数据库字典中查找 CEO 的密码。键(Key)是 'ceo'。", code: "db = {'admin': '123', 'ceo': 'money'}\npwd = db[____]", answer: "'ceo'", keys: ["'ceo'", "ceo", "0"], reward: 0.030 },
+        { id: 9, title: "爆破 (While)", story: "发现一个加密保险箱。当锁定状态(locked)为真时，使用脚本持续尝试暴力破解。", code: "____ locked:\n  try_unlock()", answer: "while", keys: ["while", "if", "for"], reward: 0.035 },
+        { id: 10, title: "武器 (Functions)", story: "你的攻击代码太乱了。定义一个名为 inject 的通用病毒注入函数，以便重复使用。", code: "____ inject(target):\n  upload_virus(target)", answer: "def", keys: ["def", "class", "func"], reward: 0.040 },
+        { id: 11, title: "随机 (Random)", story: "进入最高戒备区。引入 random 模块，生成一个随机数字签名，以欺骗防火墙。", code: "import random\nsig = random.____(1, 100)", answer: "randint", keys: ["randint", "rand", "int"], reward: 0.050 },
+        { id: 12, title: "窃密 (File I/O)", story: "成功渗透。读取 'logs.txt' 文件，分析离心机的运行日志。", code: "f = open('logs.txt', 'r')\ndata = f.____()", answer: "read", keys: ["read", "write", "open"], reward: 0.060 },
+        { id: 13, title: "静默 (Try/Except)", story: "看门狗程序正在巡逻。使用 try/except 捕获所有连接错误，确保行动保持静默。", code: "try:\n  connect()\n____:\n  pass", answer: "except", keys: ["except", "else", "catch"], reward: 0.070 },
+        { id: 14, title: "军团 (Classes)", story: "由于目标算力太强，需要实例化一个 Botnet (僵尸网络) 对象来协助攻击。", code: "class Botnet:\n  def run(self): pass\n\narmy = ____()", answer: "Botnet", keys: ["Botnet", "class", "self"], reward: 0.080 },
+        { id: 15, title: "震网 (Logic Bomb)", story: "终局之战：纳坦兹核设施。编写震网病毒逻辑：将实际转速设为9999(摧毁)，但向监控返回1000(正常)。", code: "real_rpm = 9999\nmonitor_rpm = 1000\nreturn ____, monitor_rpm", answer: "real_rpm", keys: ["real_rpm", "monitor_rpm", "9999"], reward: 0.500 }
+    ];
+    const SHOP_DB = [
+        { id: 'm1', name: '树莓派集群', type: 'miner', price: 0.005, power: 0.001, icon: '🍓', desc: '1 H/s' },
+        { id: 'm2', name: 'GTX 3090', type: 'miner', price: 0.050, power: 0.008, icon: '📼', desc: '8 H/s' },
+        { id: 'm3', name: '专业矿场', type: 'miner', price: 0.200, power: 0.040, icon: '🏭', desc: '40 H/s' },
+        { id: 'a1', name: '匿名面具', type: 'asset', price: 0.010, icon: '🎭', desc: '黑客标配' },
+        { id: 'a2', name: 'CyberTruck', type: 'asset', price: 0.500, icon: '🚙', desc: '防弹皮卡' },
+        { id: 'a3', name: '海景别墅', type: 'asset', price: 1.500, icon: '🏖️', desc: '迈阿密' },
+        { id: 'a4', name: '湾流 G650', type: 'asset', price: 2.000, icon: '✈️', desc: '私人飞机' },
+        { id: 'a5', name: '末日地堡', type: 'asset', price: 5.000, icon: '☢️', desc: '最后防线' },
+        { id: 't1', name: 'Python 手册', type: 'tool', price: 0.020, icon: '🐍', desc: '知识库' }
+    ];
+
+    // --- 4. 游戏核心 ---
+    const game = {
+        state: { btc: 0.000, miningPower: 0, inventory: [], maxLevel: 1, currentLevelId: null, userInput: "" },
+        boot: function() {
+            AudioSys.init();
+            AudioSys.sfx.boot();
+            document.getElementById('boot-overlay').style.opacity = 0;
+            setTimeout(() => document.getElementById('boot-overlay').style.display = 'none', 1000);
+            this.loadGame(); this.updateUI();
+        },
+        saveGame: function() { localStorage.setItem('ghost_save_v7cn', JSON.stringify(this.state)); },
+        loadGame: function() {
+            const s = localStorage.getItem('ghost_save_v7cn');
+            if(s) { try { this.state = {...this.state, ...JSON.parse(s)}; } catch(e){} }
+        },
+        resetSave: function() { localStorage.removeItem('ghost_save_v7cn'); location.reload(); },
+        navigate: function(sid) {
+            AudioSys.sfx.click();
+            document.querySelectorAll('.screen').forEach(e=>e.classList.remove('active'));
+            document.getElementById('screen-'+sid).classList.add('active');
+            if(sid==='levels') this.renderLevels();
+            if(sid==='warehouse') this.renderInv();
+            if(sid==='shop') this.renderShop('miner');
+        },
+        renderLevels: function() {
+            const c = document.getElementById('levels-container'); c.innerHTML = "";
+            const chapters = [{s:1,t:"第一章: 觉醒"}, {s:6,t:"第二章: 暗战"}, {s:11,t:"第三章: 归零"}];
+            LEVELS.forEach((l,i) => {
+                const ch = chapters.find(x=>x.s===l.id);
+                if(ch) c.innerHTML += `<div style="color:var(--primary);margin:20px 0 5px 0;font-size:12px;border-bottom:1px solid var(--secondary);letter-spacing:2px">${ch.t}</div>`;
+                const locked = l.id > this.state.maxLevel, completed = l.id < this.state.maxLevel;
+                c.innerHTML += `<div class="level-node ${locked?'locked':'unlocked'}"><div class="lvl-title">${locked?'🔒':(completed?'✅':'▶')} ${l.title}</div>${!locked?`<button class="btn" style="width:auto;margin-top:5px;padding:5px 15px;font-size:12px;border:1px solid var(--primary)" onclick="game.start(${i})">执行任务_EXECUTE</button>`:''}</div>`;
+            });
+        },
+        start: function(i) {
+            AudioSys.sfx.click();
+            this.state.currentLevelId = i; this.state.userInput = "";
+            this.navigate('gameplay');
+            
+            const l = LEVELS[i];
+            document.getElementById('story-title').innerText = `// 任务简报: ${l.title}`;
+            UI.typewriter(l.story, 'story-text');
+            document.getElementById('task-hint').innerText = "> 等待输入_Awaiting Input...";
+            this.renderCode(); this.renderKb();
+        },
+        renderCode: function() {
+            const l = LEVELS[this.state.currentLevelId];
+            document.getElementById('code-display').innerHTML = l.code.replace('____', this.state.userInput ? `<span class="filled">${this.state.userInput}</span>` : '<span class="blank">____</span>');
+        },
+        renderKb: function() {
+            const kb = document.getElementById('keyboard-display'); kb.innerHTML = "";
+            LEVELS[this.state.currentLevelId].keys.forEach(k => {
+                const b = document.createElement('button'); b.className="key-btn"; b.innerText=k;
+                b.onclick=()=>{ AudioSys.sfx.type(); this.state.userInput=k; this.renderCode(); }; kb.appendChild(b);
+            });
+            const r = document.createElement('button'); r.className="key-btn run-btn"; r.innerText="运行脚本 (RUN)";
+            r.onclick=()=>this.check(); kb.appendChild(r);
+        },
+        check: function() {
+            AudioSys.sfx.click();
+            const l = LEVELS[this.state.currentLevelId];
+            UI.simulateProcess("代码注入中_INJECTING...", 1000, () => {
+                if(this.state.userInput === l.answer) {
+                    if(l.id === 15) { this.ending(); }
+                    else {
+                        UI.modal("任务完成_SUCCESS", "代码执行成功。\n资金已汇入账户。", "success", ()=>{
+                            this.state.btc += l.reward; if(l.id === this.state.maxLevel) this.state.maxLevel++;
+                            this.updateUI(); this.navigate('levels');
+                        }, `+ ₿ ${l.reward}`);
+                    }
+                } else { 
+                    UI.modal("编译失败_FAILURE", "检测到语法或逻辑错误。\n连接已重置。", "error");
+                    this.state.userInput=""; this.renderCode(); 
+                }
+            });
+        },
+        mine: function() {
+            if(this.state.miningPower<=0) { UI.toast("错误: 未检测到挖矿硬件", "error"); return; }
+            this.state.btc += this.state.miningPower; AudioSys.sfx.mine(); this.updateUI(); UI.toast(`挖矿收益: +${this.state.miningPower.toFixed(4)} BTC`);
+        },
+        buy: function(id) {
+            const it = SHOP_DB.find(i=>i.id===id);
+            if(this.state.btc>=it.price) {
+                this.state.btc-=it.price; this.state.inventory.push(id);
+                if(it.type==='miner' && it.power>this.state.miningPower) { this.state.miningPower=it.power; UI.modal("系统升级_UPGRADE", `算力已提升:\n${it.name}`, "success"); }
+                else { UI.toast(`购买成功: ${it.name}`); }
+                this.updateUI(); this.renderShop(it.type);
+            } else { UI.toast("错误: 余额不足", "error"); }
+        },
+        renderShop: function(t) {
+            AudioSys.sfx.click();
+            document.querySelectorAll('.shop-tab').forEach(e=>e.classList.remove('active')); document.getElementById('tab-'+t).classList.add('active');
+            const c = document.getElementById('shop-list'); c.innerHTML = "";
+            SHOP_DB.filter(i=>i.type===t).forEach(it => {
+                const owned = this.state.inventory.includes(it.id), afford = this.state.btc >= it.price;
+                c.innerHTML += `<div class="shop-item"><div style="font-size:24px;margin-right:10px;filter:drop-shadow(0 0 5px var(--primary))">${it.icon}</div><div style="flex:1"><div style="font-weight:bold;color:var(--primary)">${it.name}</div><div style="font-size:11px;color:#888">${it.desc}</div></div>${(owned&&it.type!=='miner')?`<button class="buy-btn" disabled>已拥有</button>`:`<button class="buy-btn" onclick="game.buy('${it.id}')" ${!afford?'disabled':''}>₿ ${it.price.toFixed(3)}</button>`}</div>`;
+            });
+        },
+        renderInv: function() {
+            const c = document.getElementById('inv-list'); c.innerHTML = "";
+            if(this.state.inventory.length===0) c.innerHTML = "<div style='color:#555;grid-column:1/-1;text-align:center'>空空如也_NO_ASSETS</div>";
+            this.state.inventory.forEach(id=>{ const it=SHOP_DB.find(i=>i.id===id); c.innerHTML+=`<div class="inv-slot"><div style="font-size:30px;margin-bottom:5px">${it.icon}</div><div>${it.name}</div></div>`; });
+        },
+        quitLevel: function() { this.navigate('levels'); },
+        updateUI: function() {
+            document.getElementById('btc-display').innerText = "₿ "+this.state.btc.toFixed(3);
+            document.getElementById('level-display').innerText = "等级: "+(this.state.maxLevel>15?"MAX":this.state.maxLevel);
+            const ms = document.getElementById('mine-status'); if(this.state.miningPower>0) ms.innerText=`挖矿程序 (${(this.state.miningPower*1000).toFixed(0)} H/s)`;
+            this.saveGame();
+        },
+        ending: function() {
+            document.getElementById('ending-ui').style.display='flex';
+            AudioSys.playTone(100, 'sawtooth', 5.0); 
+            let r=1000; const t=setInterval(()=>{ r+=Math.floor(Math.random()*500); if(r>9999)r=9999; document.getElementById('rpm-counter').innerText=r; if(r>=9999){ clearInterval(t); this.state.btc+=0.5; this.state.maxLevel=16; this.saveGame(); } }, 100);
+        }
+    };
+    window.game = game;
+</script>
+</body>
+</html>
